@@ -205,6 +205,48 @@ details p { margin: 0.5em 0 0; white-space: pre-wrap; }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .tag { font-size: 0.75em; background: var(--bg3); border-radius: 999px; padding: 1px 8px; color: var(--muted); }
 .empty { color: var(--muted); text-align: center; padding: 40px 0; }
+.muted { color: var(--muted); }
+.thumb-wrap { position: relative; }
+.solved-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+.solved-tick { color: #8bc34a; font-weight: 700; }
+.card.solved h3 { color: #c9c5c0; }
+
+/* ---- Training progress (Library) ---- */
+.progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  background: var(--bg2);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  margin-bottom: 14px;
+}
+.progress-info { flex: 1 1 220px; min-width: 0; }
+.progress-text { font-weight: 600; margin-bottom: 6px; }
+.progress-text .muted { font-weight: 400; }
+.progress-bar { height: 8px; border-radius: 999px; background: var(--bg3); overflow: hidden; }
+.progress-fill { height: 100%; background: var(--accent); transition: width 0.2s; }
+.progress-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.progress-actions button { min-height: 44px; }
+
+/* ---- Solved toggle (Play) ---- */
+button.solved-toggle.solved-on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.solved-row button { min-height: 44px; }
 
 /* ---- Dialog & toast ---- */
 .overlay {

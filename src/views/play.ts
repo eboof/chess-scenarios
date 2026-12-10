@@ -64,6 +64,8 @@ export function playView(root: HTMLElement, id: string): () => void {
   const replayBtn = h('button', { onclick: () => (replay === 'playing' ? stopReplay() : playSolution()) }, '▶ Play solution');
   const practiceBtn = h('button', { onclick: startPractice }, '🎯 Practice');
   const playOnBtn = h('button', { class: 'primary', onclick: playOn }, 'Play on from here');
+  const solvedBtn = h('button', { class: 'solved-toggle', onclick: toggleSolved });
+  const nextUnsolvedBtn = h('button', { onclick: goNextUnsolved }, 'Next unsolved ▶');
   const navFirst = h('button', { class: 'small', onclick: () => view(0), 'aria-label': 'First move' }, '⏮');
   const navPrev = h('button', { class: 'small', onclick: () => view((viewPly ?? history.length) - 1), 'aria-label': 'Previous move' }, '◀');
   const navNext = h('button', { class: 'small', onclick: () => view((viewPly ?? history.length) + 1), 'aria-label': 'Next move' }, '▶');
@@ -88,6 +90,7 @@ export function playView(root: HTMLElement, id: string): () => void {
         scenario.source ? h('div', { class: 'source' }, scenario.source) : null,
         scenario.notes ? h('details', {}, h('summary', {}, 'Notes'), h('p', {}, scenario.notes)) : null,
         status,
+        h('section', { class: 'buttons solved-row' }, solvedBtn, nextUnsolvedBtn),
         h('section', {}, h('h4', {}, 'You play'), h('div', { class: 'segmented' }, sideW, sideB)),
         h('section', { class: 'inline' }, h('h4', {}, 'Computer level'), levelSel),
         h(
@@ -174,6 +177,36 @@ export function playView(root: HTMLElement, id: string): () => void {
     else text = `Your move${chess.inCheck() ? ' — you’re in check!' : ''}`;
     status.textContent = text;
     status.className = `status ${cls}`;
+  }
+
+  // ---- Solved tracking (puzzle training) ----
+  function renderSolved() {
+    const solved = store.isSolved(store.get(scenario!.id) ?? scenario!);
+    solvedBtn.textContent = solved ? '✓ Solved' : '☐ Mark solved';
+    solvedBtn.classList.toggle('solved-on', solved);
+    solvedBtn.setAttribute('aria-pressed', String(solved));
+    // Only offer "Next unsolved" once this one is solved, as the way on to the next puzzle.
+    nextUnsolvedBtn.hidden = !solved;
+    if (solved) {
+      const tag = store.getLibraryTag();
+      const next = store.nextUnsolved(store.inTag(store.loadAll(), tag), scenario!.id);
+      nextUnsolvedBtn.disabled = !next;
+      if (!next) nextUnsolvedBtn.textContent = '✓ All solved';
+    }
+  }
+
+  function toggleSolved() {
+    const solved = store.isSolved(store.get(scenario!.id) ?? scenario!);
+    store.setSolved(scenario!.id, !solved);
+    renderSolved();
+    toast(solved ? 'Marked as not solved' : '✓ Marked as solved');
+  }
+
+  function goNextUnsolved() {
+    const tag = store.getLibraryTag();
+    const next = store.nextUnsolved(store.inTag(store.loadAll(), tag), scenario!.id);
+    if (next) navigate(`play/${next.id}`);
+    else toast('All solved 🎉');
   }
 
   function renderMoves() {
@@ -269,6 +302,11 @@ export function playView(root: HTMLElement, id: string): () => void {
       replay = 'done';
       const extras = [mistakes && `${mistakes} mistake${mistakes === 1 ? '' : 's'}`, hintsUsed && `${hintsUsed} hint${hintsUsed === 1 ? '' : 's'}`].filter(Boolean).join(', ');
       practiceMsg = extras ? `End of the book’s line (${extras}). Tap 🎯 Practice to try again, or play on.` : '🎉 Perfect — you played the book’s line with no mistakes!';
+      // Played the whole book line first time: tick it off automatically.
+      if (!mistakes && !hintsUsed && !store.isSolved(store.get(scenario!.id) ?? scenario!)) {
+        store.setSolved(scenario!.id, true);
+        renderSolved();
+      }
       return sync();
     }
     if (turnColor(chess) === userColor) return;
@@ -457,6 +495,7 @@ export function playView(root: HTMLElement, id: string): () => void {
     navigate(`edit/${copy.id}`);
   }
 
+  renderSolved();
   sync();
   maybeEngineMove();
 

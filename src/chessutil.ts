@@ -160,14 +160,36 @@ function header(pgn: string, name: string): string {
   return m ? m[1].replace(/\\(.)/g, '$1') : '';
 }
 
+/** "Woodpecker Easy" → "woodpecker-easy" */
+export function tagSlug(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+/** Names some exporters put in when the players aren't known. */
+function isPlaceholderName(name: string): boolean {
+  return !name || /^(\?|white|black)$/i.test(name.trim());
+}
+
 /**
- * Turns each game in a PGN file into a scenario. By default the scenario is the game's
+ * Turns each game in a PGN file into a scenario, in file order. By default the scenario is the game's
  * starting position (right for puzzle files); with useFinal, it's the position after the last move.
+ *
+ * Puzzle collections (Lichess puzzle exports, such as Woodpecker sets) usually give every game the
+ * same Event ("Woodpecker Easy") and placeholder player names. Those become "Woodpecker Easy #1",
+ * "Woodpecker Easy #2", … in file order, and get tags from the Event ("woodpecker-easy", plus
+ * "woodpecker"). Games with real player names keep the old "White – Black, Event" title and get no tags.
  */
 export function scenariosFromPgn(text: string, useFinal = false): { items: Partial<Scenario>[]; errors: number } {
   const items: Partial<Scenario>[] = [];
   let errors = 0;
-  for (const game of splitPgn(text)) {
+  const games = splitPgn(text);
+  const parsed: { game: string; chess: Chess }[] = [];
+  for (const game of games) {
     const chess = new Chess();
     try {
       chess.loadPgn(game);
@@ -175,15 +197,36 @@ export function scenariosFromPgn(text: string, useFinal = false): { items: Parti
       errors++;
       continue;
     }
+    parsed.push({ game, chess });
+  }
+  // How many readable games share each Event, so a lone game isn't numbered "#1".
+  const eventCounts = new Map<string, number>();
+  for (const { game } of parsed) {
+    const event = header(game, 'Event');
+    if (event && event !== '?') eventCounts.set(event, (eventCounts.get(event) ?? 0) + 1);
+  }
+  const numbered = new Map<string, number>();
+  for (const { game, chess } of parsed) {
     const startFen = header(game, 'FEN') || START_FEN;
     const fen = useFinal ? chess.fen() : startFen;
     const white = header(game, 'White');
     const black = header(game, 'Black');
-    const players = white && black && white !== '?' ? `${white} – ${black}` : '';
-    const event = header(game, 'Event');
-    const title = [players, event && event !== '?' ? event : ''].filter(Boolean).join(', ') || 'Imported position';
+    const players = isPlaceholderName(white) || isPlaceholderName(black) ? '' : `${white} – ${black}`;
+    const rawEvent = header(game, 'Event');
+    const event = rawEvent && rawEvent !== '?' ? rawEvent : '';
+    let title = [players, event].filter(Boolean).join(', ') || 'Imported position';
+    const tags: string[] = [];
+    if (!players && event && (eventCounts.get(event) ?? 0) > 1) {
+      const n = (numbered.get(event) ?? 0) + 1;
+      numbered.set(event, n);
+      title = `${event} #${n}`;
+      const slug = tagSlug(event);
+      if (slug) tags.push(slug);
+      const family = slug.split('-')[0];
+      if (family && family !== slug && !/^\d+$/.test(family)) tags.push(family);
+    }
     const solution = useFinal ? '' : movetext(startFen, chess.history());
-    items.push({ title, source: header(game, 'Site').replace(/^\?$/, ''), fen, solution });
+    items.push({ title, source: header(game, 'Site').replace(/^\?$/, ''), fen, solution, ...(tags.length ? { tags } : {}) });
   }
   return { items, errors };
 }

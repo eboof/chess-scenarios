@@ -8,9 +8,10 @@ import { navigate } from '../router';
 export function libraryView(root: HTMLElement): () => void {
   let boards: Api[] = [];
   let query = '';
-  let activeTag: string | null = null;
+  let activeTag: string | null = store.getLibraryTag();
 
   const list = h('div', { class: 'cards' });
+  const progress = h('div', { class: 'progress' });
   const chips = h('div', { class: 'chips' });
   const search = h('input', {
     type: 'search',
@@ -34,7 +35,7 @@ export function libraryView(root: HTMLElement): () => void {
         h('button', { onclick: doExport }, 'Export'),
       ),
     ),
-    h('div', { class: 'library' }, search, chips, list),
+    h('div', { class: 'library' }, search, chips, progress, list),
   );
 
   function destroyBoards() {
@@ -47,10 +48,53 @@ export function libraryView(root: HTMLElement): () => void {
     for (const s of all) for (const t of s.tags) counts.set(t, (counts.get(t) ?? 0) + 1);
     const tags = [...counts.entries()].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 16).sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true })).map(([t]) => t);
     if (activeTag && !counts.has(activeTag)) activeTag = null;
+    store.setLibraryTag(activeTag);
     if (activeTag && !tags.includes(activeTag)) tags.unshift(activeTag);
     chips.replaceChildren(
-      ...(tags.length ? [h('button', { class: `chip${activeTag ? '' : ' active'}`, onclick: () => ((activeTag = null), renderList()) }, `All (${all.length})`)] : []),
-      ...tags.map(t => h('button', { class: `chip${t === activeTag ? ' active' : ''}`, onclick: () => ((activeTag = t === activeTag ? null : t), renderList()) }, `${t} (${counts.get(t)})`)),
+      ...(tags.length ? [h('button', { class: `chip${activeTag ? '' : ' active'}`, onclick: () => selectTag(null) }, `All (${all.length})`)] : []),
+      ...tags.map(t => h('button', { class: `chip${t === activeTag ? ' active' : ''}`, onclick: () => selectTag(t === activeTag ? null : t) }, `${t} (${counts.get(t)})`)),
+    );
+  }
+
+  function selectTag(tag: string | null) {
+    activeTag = tag;
+    store.setLibraryTag(tag);
+    renderList();
+  }
+
+  function renderProgress(scope: store.Scenario[]) {
+    const solved = scope.filter(store.isSolved).length;
+    const next = store.nextUnsolved(scope);
+    const label = activeTag ? `“${activeTag}”` : 'your library';
+    const pct = scope.length ? Math.round((solved / scope.length) * 100) : 0;
+    progress.hidden = !scope.length;
+    progress.replaceChildren(
+      h(
+        'div',
+        { class: 'progress-info' },
+        h('div', { class: 'progress-text' }, `Solved ${solved} / ${scope.length}`, activeTag ? h('span', { class: 'muted' }, ` · ${activeTag}`) : null),
+        h('div', { class: 'progress-bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': scope.length, 'aria-valuenow': solved }, h('div', { class: 'progress-fill', style: `width:${pct}%` })),
+      ),
+      h(
+        'div',
+        { class: 'progress-actions' },
+        h('button', { class: 'primary', disabled: !next, onclick: () => next && navigate(`play/${next.id}`) }, next ? '▶ Next unsolved' : '✓ All solved'),
+        h(
+          'button',
+          {
+            disabled: !solved,
+            onclick: async () => {
+              const msg = `This clears the solved ticks on ${solved} position${solved === 1 ? '' : 's'} in ${label}, so you can start a new cycle. Nothing is deleted.`;
+              if (await confirmDialog('Reset solved?', msg, 'Reset')) {
+                const n = store.clearSolved(scope.map(s => s.id));
+                toast(`Reset ${n} solved tick${n === 1 ? '' : 's'}`);
+                renderList();
+              }
+            },
+          },
+          '↺ Reset',
+        ),
+      ),
     );
   }
 
@@ -59,23 +103,29 @@ export function libraryView(root: HTMLElement): () => void {
     list.replaceChildren();
     const all = store.loadAll();
     renderChips(all);
-    const items = all
-      .filter(s => !activeTag || s.tags.includes(activeTag))
-      .filter(s => !query || [s.title, s.source, s.goal, s.notes, ...s.tags].join(' ').toLowerCase().includes(query));
+    const scope = store.inTag(all, activeTag);
+    renderProgress(scope);
+    const items = scope.filter(s => !query || [s.title, s.source, s.goal, s.notes, ...s.tags].join(' ').toLowerCase().includes(query));
     if (!items.length) {
       list.append(h('p', { class: 'empty' }, query ? 'No positions match your search.' : 'No positions yet. Tap “New position” to set one up.'));
       return;
     }
     for (const s of items) {
       const boardEl = h('div', { class: 'thumb' });
+      const solved = store.isSolved(s);
       const card = h(
         'div',
-        { class: 'card' },
-        h('div', { class: 'thumb-wrap', onclick: () => navigate(`play/${s.id}`) }, boardEl),
+        { class: `card${solved ? ' solved' : ''}` },
+        h(
+          'div',
+          { class: 'thumb-wrap', onclick: () => navigate(`play/${s.id}`) },
+          boardEl,
+          solved ? h('span', { class: 'solved-badge', title: 'Solved', 'aria-label': 'Solved' }, '✓') : null,
+        ),
         h(
           'div',
           { class: 'card-body' },
-          h('h3', { onclick: () => navigate(`play/${s.id}`) }, s.title),
+          h('h3', { onclick: () => navigate(`play/${s.id}`) }, solved ? h('span', { class: 'solved-tick', 'aria-hidden': 'true' }, '✓ ') : null, s.title),
           s.goal ? h('div', { class: 'goal' }, s.goal) : null,
           s.source ? h('div', { class: 'source' }, s.source) : null,
           s.tags.length ? h('div', { class: 'tags' }, ...s.tags.map(t => h('span', { class: 'tag' }, t))) : null,
@@ -139,6 +189,7 @@ export function libraryView(root: HTMLElement): () => void {
       );
       if (!choice) return;
       const { items, errors } = scenariosFromPgn(text, choice === 'final');
+      store.continueNumbering(items, store.loadAll());
       const n = store.importMany(items);
       toast(`Imported ${n} position${n === 1 ? '' : 's'}${errors ? ` (${errors} couldn’t be read)` : ''}`, 3500);
     }
